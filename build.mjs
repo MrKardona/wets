@@ -40,6 +40,31 @@ const ENCARGO = (existsSync(join(dirname(fileURLToPath(import.meta.url)), "datos
 const GRUPOS_ENCARGO = [...new Set(ENCARGO.map((p) => p.grupo))];
 for (const p of ENCARGO) p.combina = ENCARGO.filter((x) => x.grupo === p.grupo && x.id !== p.id).slice(0, 40).sort((a, b) => Math.abs(a.base - p.base) - Math.abs(b.base - p.base)).slice(0, 4).map((x) => x.id);
 const TODOS = [...PRODUCTOS, ...ENCARGO];
+
+// Cambios del panel (/panel/): se hornean en el HTML al publicar, y wets.js los vuelve a leer en vivo.
+// Sin conexión se publica con los precios del catálogo.
+const AJUSTES = await (async () => {
+  if (!C.panel?.url) return {};
+  try {
+    const r = await fetch(`${C.panel.url}/rest/v1/rpc/tienda_ajustes`, {
+      method: "POST", body: "{}", signal: AbortSignal.timeout(10000),
+      headers: { apikey: C.panel.key, Authorization: `Bearer ${C.panel.key}`, "Content-Type": "application/json" },
+    });
+    if (!r.ok) throw new Error("respuesta " + r.status);
+    return await r.json();
+  } catch (e) {
+    console.warn(`Aviso: no se leyeron los cambios del panel (${e.message}); se publica con los precios del catálogo.`);
+    return {};
+  }
+})();
+for (const p of TODOS) {
+  const a = AJUSTES[p.id];
+  if (!a) continue;
+  p.base = { precio: p.precio, antes: p.antes || 0 };
+  p.precio = a.pr;
+  p.antes = a.a || undefined;
+  if (a.es) p.estado = a.es;
+}
 // Kits: solo con productos que siguen en el catálogo; si quedan menos de 2, el kit no se muestra.
 const enEncargo = new Set(ENCARGO.map((p) => p.id));
 const KITS = KITS_ENCARGO.map((k) => {
@@ -229,7 +254,7 @@ ${C.modoDemo ? `<p class="demo">Precios de referencia, por confirmar</p>` : ""}
 function tarjeta(p, raiz) {
   const d = off(p);
   const nombre = `${p.nombre} ${p.marca}`;
-  return `<article class="card" data-cat="${p.cat}" data-obj="${p.objetivos.join(" ")}"${p.encargo ? ` data-grupo="${esc(p.grupo)}" data-busca="${esc((p.nombre + " " + p.marca).toLowerCase())}"` : ""}>
+  return `<article class="card" data-id="${p.id}" data-cat="${p.cat}" data-obj="${p.objetivos.join(" ")}"${p.encargo ? ` data-grupo="${esc(p.grupo)}" data-busca="${esc((p.nombre + " " + p.marca).toLowerCase())}"` : ""}>
   <a class="card__img" href="${raiz}p/${p.id}/" tabindex="-1">
     <img src="${raiz}${img(p, 1, true)}"${srcset(p, 1, raiz, "(min-width:860px) 270px, (min-width:620px) 31vw, 46vw")} alt="${esc(nombre)}, ${esc(p.tamano)}" width="440" height="440" loading="lazy" decoding="async">${FOTOS[p.id].length > 1 ? `
     <img class="card__f2" data-src="${raiz}${img(p, 2, true)}" alt="" width="440" height="440" decoding="async">` : ""}
@@ -239,7 +264,7 @@ function tarjeta(p, raiz) {
     <p class="card__marca">${esc(p.marca)}</p>
     <h3 class="card__nombre"><a href="${raiz}p/${p.id}/">${esc(p.nombre)}</a></h3>
     <p class="card__tam">${esc(p.tamano)}</p>
-    <p class="precio"><b>${plata(p.precio)}</b>${p.antes ? ` <s>${plata(p.antes)}</s>` : ""}</p>
+    <p class="precio" data-precio="${p.id}"><b>${plata(p.precio)}</b>${p.antes ? ` <s>${plata(p.antes)}</s>` : ""}</p>
     <p class="card__nota">${p.encargo ? `Bajo encargo · llega en ${ENCARGO_TXT}` : `Envío gratis · hasta ${maxDescuento}% menos llevando 3`}</p>
     <button class="btn btn--tinta js-agregar" type="button" data-id="${p.id}">Comprar</button>
   </div>
@@ -325,7 +350,7 @@ function kitHtml(k, raiz) {
   <h3>${esc(k.nombre)}</h3>
   <p class="rut__nota">${esc(k.nota)}</p>
   <ul>${items.map((p) => `<li><a href="${raiz}p/${p.id}/">${esc(p.nombre)}</a> <span>${esc(p.tamano)}</span></li>`).join("")}</ul>
-  <p class="precio precio--claro"><b>${plata(total)}</b> <span class="kit__n">${items.length} productos</span></p>
+  <p class="precio precio--claro" data-suma="${k.items.join(",")}" data-dto="0"><b>${plata(total)}</b> <span class="kit__n">${items.length} productos</span></p>
   <button class="btn btn--crema js-rutina" type="button" data-ids="${k.items.join(",")}">Agregar el kit</button>
 </article>`;
 }
@@ -405,7 +430,7 @@ ${PRODUCTOS.filter((p) => p.cat === cat).map((p) => tarjeta(p, raiz)).join("\n")
   <h3>${esc(r.nombre)}</h3>
   <p class="rut__nota">${esc(r.nota)}</p>
   <ul>${items.map((p) => `<li><a href="p/${p.id}/">${esc(p.nombre)}</a> <span>${esc(p.marca)}</span></li>`).join("")}</ul>
-  <p class="precio precio--claro"><b>${plata(total)}</b> <s>${plata(suma)}</s> <span class="tag tag--off">${Math.round(d * 100)}% menos</span></p>
+  <p class="precio precio--claro" data-suma="${r.items.join(",")}" data-dto="1"><b>${plata(total)}</b> <s>${plata(suma)}</s> <span class="tag tag--off">${Math.round(d * 100)}% menos</span></p>
   <button class="btn btn--crema js-rutina" type="button" data-ids="${r.items.join(",")}">Agregar la rutina</button>
 </article>`;
   }).join("\n");
@@ -613,7 +638,7 @@ function paginaProducto(p) {
       <p class="card__marca">${esc(p.marca)} · ${traido(p)}</p>
       <h1>${esc(p.nombre)} <span>${esc(p.tamano)}</span></h1>
       <p class="pp__desc">${esc(p.desc)}</p>
-      <p class="precio precio--xl"><b>${plata(p.precio)}</b>${p.antes ? ` <s>${plata(p.antes)}</s>` : ""}</p>
+      <p class="precio precio--xl" data-precio="${p.id}"><b>${plata(p.precio)}</b>${p.antes ? ` <s>${plata(p.antes)}</s>` : ""}</p>
       <ul class="pp__sellos">${p.encargo ? `<li>Bajo encargo · ${ENVIO_TXT}</li>` : ""}<li>Envío gratis</li><li>Pagas al recibir</li><li>100% original${p.vence ? ` · vence ${vence(p.vence)}` : ""}</li></ul>
       <form class="ofertas js-ofertas" data-id="${p.id}">
         <fieldset><legend>Elige cuántas unidades</legend>
@@ -648,7 +673,7 @@ ${faqHtml(faq)}
     </div>
   </section>
 </div>
-<div class="barra"><p class="precio"><b>${plata(p.precio)}</b>${p.antes ? ` <s>${plata(p.antes)}</s>` : ""}<small>Envío gratis</small></p><button class="cod js-comprar" type="button" data-id="${p.id}">${ICO.billete}<span>Pagar al recibir</span></button></div>
+<div class="barra"><p class="precio" data-precio="${p.id}"><b>${plata(p.precio)}</b>${p.antes ? ` <s>${plata(p.antes)}</s>` : ""}<small>Envío gratis</small></p><button class="cod js-comprar" type="button" data-id="${p.id}">${ICO.billete}<span>Pagar al recibir</span></button></div>
 ` + pie(raiz);
 }
 
@@ -743,7 +768,7 @@ Los suplementos dietarios no son medicamentos y no reemplazan una alimentación 
 }
 
 const BOTS = ["Googlebot", "Bingbot", "OAI-SearchBot", "ChatGPT-User", "GPTBot", "PerplexityBot", "Perplexity-User", "ClaudeBot", "Claude-SearchBot", "Claude-User", "Google-Extended", "Applebot", "Applebot-Extended", "DuckAssistBot", "Meta-ExternalAgent", "Amazonbot", "MistralAI-User", "CCBot"];
-const robots = () => `User-agent: *\nAllow: /\n\n${BOTS.map((b) => `User-agent: ${b}\nAllow: /`).join("\n\n")}\n\nSitemap: ${C.url}/sitemap.xml\n`;
+const robots = () => `User-agent: *\nAllow: /\nDisallow: /panel/\n\n${BOTS.map((b) => `User-agent: ${b}\nAllow: /\nDisallow: /panel/`).join("\n\n")}\n\nSitemap: ${C.url}/sitemap.xml\n`;
 
 const sitemap = () => `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
@@ -768,12 +793,14 @@ const catalogoJson = () => JSON.stringify({
 }, null, 1);
 
 // Datos mínimos que necesita el carrito en el navegador.
+// b/ba: precio y tachado del catálogo cuando el panel los cambió; es: estado distinto de visible.
+const extraPanel = (p) => ({ ...(p.base && { b: p.base.precio, ba: p.base.antes }), ...(p.estado && p.estado !== "visible" && { es: p.estado }) });
 const catalogoJs = () => "window.WETS=" + JSON.stringify({
-  cfg: { marca: C.marca, wa: C.whatsapp, endpoint: C.pedidos.endpoint, escalas: C.escalas },
+  cfg: { marca: C.marca, wa: C.whatsapp, endpoint: C.pedidos.endpoint, escalas: C.escalas, db: C.panel || null },
   // Los bajo encargo van sin foto, combina ni objetivos: wets.js los deduce del id.
   p: Object.fromEntries(TODOS.map((p) => [p.id, p.encargo
-    ? { n: p.nombre, m: p.marca, t: p.tamano, pr: p.precio, ...(p.antes && { a: p.antes }), e: 1 }
-    : { n: p.nombre, m: p.marca, t: p.tamano, pr: p.precio, a: p.antes || 0, i: img(p, 1, true), c: p.combina || [], k: p.cat, o: p.objetivos, ...(p.dropi && { d: p.dropi }) }])),
+    ? { n: p.nombre, m: p.marca, t: p.tamano, pr: p.precio, ...(p.antes && { a: p.antes }), e: 1, ...extraPanel(p) }
+    : { n: p.nombre, m: p.marca, t: p.tamano, pr: p.precio, a: p.antes || 0, i: img(p, 1, true), c: p.combina || [], k: p.cat, o: p.objetivos, ...(p.dropi && { d: p.dropi }), ...extraPanel(p) }])),
   obj: Object.fromEntries(OBJETIVOS.map((o) => [o.id, o.nombre])),
   objg: Object.fromEntries(OBJETIVOS.map((o) => [o.id, o.grupo])),
 }) + ";";

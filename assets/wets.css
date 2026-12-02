@@ -582,3 +582,7 @@ select.control{background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.
 html{overflow-x:clip}
 .card{min-width:0}
 .card__nombre{overflow-wrap:anywhere}
+
+/* Producto agotado (desde el panel) */
+.card.agotada .card__img img{filter:grayscale(.6);opacity:.75}
+.card.agotada .js-agregar,.js-comprar:disabled,.js-agregar:disabled{opacity:.55;cursor:not-allowed;filter:grayscale(.4)}

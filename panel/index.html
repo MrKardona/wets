@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Panel de publicaciones · Wets</title>
+<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+<!-- Panel de la tienda: precio, precio tachado y estado de cada producto.
+     Los cambios se guardan en Supabase (supabase/tienda.sql) y la tienda los lee en vivo.
+     Se edita a mano: build.mjs no lo genera. -->
+<style>
+@font-face{font-family:"Bricolage Grotesque";src:url(../assets/fonts/bricolage-grotesque.woff2) format("woff2");font-weight:200 800;font-display:swap}
+@font-face{font-family:"Figtree";src:url(../assets/fonts/figtree.woff2) format("woff2");font-weight:300 900;font-display:swap}
+:root{--papel:#FFF5F8;--papel-2:#FCE4EE;--tinta:#3B0A2A;--tinta-2:#6E3D59;--linea:rgba(59,10,42,.13);--sello:#E0338A;--fucsia:#D6177A;--verde:#1F8A4C;--ambar:#B26A00;
+  --grad:linear-gradient(115deg,#FF6FAE 0%,#E0338A 45%,#B5179E 100%)}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--papel);color:var(--tinta);font:400 1rem/1.5 Figtree,system-ui,sans-serif}
+h1,h2{font-family:"Bricolage Grotesque",Figtree,sans-serif;letter-spacing:-.02em;line-height:1.1;margin:0}
+button,input,select{font:inherit;color:inherit}
+[hidden]{display:none!important}
+.wrap{width:min(1180px,100% - 2rem);margin-inline:auto}
+
+/* acceso */
+.acceso{min-height:100vh;display:grid;place-items:center;padding:24px}
+.caja{width:min(420px,100%);background:#fff;border:1px solid var(--linea);border-radius:22px;padding:28px;box-shadow:0 20px 50px -30px rgba(59,10,42,.45)}
+.caja img{height:64px;margin-bottom:16px}
+.caja h1{font-size:1.6rem;margin-bottom:6px}
+.caja p{color:var(--tinta-2);margin:0 0 18px}
+.campo{display:grid;gap:6px;margin-bottom:14px}
+.campo label{font-weight:600;font-size:.92rem}
+.campo input,.control{width:100%;padding:12px 14px;border:1.5px solid var(--linea);border-radius:12px;background:#fff;font-size:1rem}
+.campo input:focus,.control:focus,.fila input:focus,.fila select:focus{outline:none;border-color:var(--sello);box-shadow:0 0 0 3px rgba(224,51,138,.15)}
+.recordar{display:flex;align-items:center;gap:8px;font-size:.92rem;color:var(--tinta-2);margin:-4px 0 16px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 20px;border-radius:999px;border:1.5px solid var(--linea);background:#fff;font-weight:700;cursor:pointer;white-space:nowrap}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.pri{border:0;background:var(--grad);color:#fff;box-shadow:0 10px 22px -12px rgba(214,23,122,.8)}
+.btn.ancho{width:100%}
+.error{color:#B00020;font-weight:600;font-size:.92rem;min-height:1.3em;margin:10px 0 0}
+
+/* cabecera */
+.cab{position:sticky;top:0;z-index:5;background:rgba(255,245,248,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--linea)}
+.cab__in{display:flex;align-items:center;gap:14px;padding:12px 0}
+.cab img{height:42px}
+.cab h1{font-size:1.25rem}
+.cab__der{margin-left:auto;display:flex;gap:8px;align-items:center}
+.cab a{color:var(--tinta-2);font-weight:600;font-size:.92rem}
+.btn.chico{min-height:36px;padding:0 14px;font-size:.88rem}
+
+/* resumen y filtros */
+.resumen{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:20px 0 14px}
+.dato{background:#fff;border:1px solid var(--linea);border-radius:16px;padding:12px 14px}
+.dato b{display:block;font:800 1.5rem/1.1 "Bricolage Grotesque",sans-serif}
+.dato span{font-size:.85rem;color:var(--tinta-2)}
+.filtros{display:grid;grid-template-columns:minmax(0,1fr) 190px 190px;gap:10px;margin-bottom:12px}
+.masivo{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:#fff;border:1px dashed var(--linea);border-radius:14px;padding:10px 12px;margin-bottom:14px;font-size:.92rem}
+.masivo input{width:80px;padding:8px 10px;border:1.5px solid var(--linea);border-radius:10px}
+.masivo .nota{color:var(--tinta-2);font-size:.85rem}
+
+/* lista */
+.lista{display:grid;gap:8px;padding-bottom:110px}
+.fila{display:grid;grid-template-columns:56px minmax(0,1fr) 130px 130px 140px 96px;gap:12px;align-items:center;background:#fff;border:1px solid var(--linea);border-radius:16px;padding:10px 12px}
+.fila.cambiada{border-color:var(--sello);box-shadow:0 0 0 2px rgba(224,51,138,.12)}
+.fila img{width:56px;height:56px;border-radius:12px;object-fit:cover;background:var(--papel-2)}
+.fila__n{min-width:0}
+.fila__n a{font-weight:700;color:var(--tinta);text-decoration:none;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fila__n a:hover{text-decoration:underline}
+.fila__n small{display:block;color:var(--tinta-2);font-size:.82rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.marcas{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
+.marca{font-size:.72rem;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--papel-2);color:var(--tinta-2)}
+.marca.mod{background:#FFE0EF;color:var(--fucsia)}
+.marca.ago{background:#FFF1D6;color:var(--ambar)}
+.marca.ocu{background:#EEE;color:#555}
+.fila label{display:grid;gap:3px;font-size:.75rem;font-weight:600;color:var(--tinta-2)}
+.fila input,.fila select{width:100%;padding:9px 10px;border:1.5px solid var(--linea);border-radius:10px;background:#fff;font-size:.95rem;color:var(--tinta)}
+.fila input.malo{border-color:#B00020}
+.base{font-size:.72rem;color:var(--tinta-2);font-weight:500}
+.rest{background:none;border:0;color:var(--fucsia);font-weight:700;font-size:.85rem;cursor:pointer;padding:6px 0;text-align:left}
+.rest:disabled{color:#bbb;cursor:default}
+.vacio{padding:40px 0;text-align:center;color:var(--tinta-2)}
+.mas{display:flex;justify-content:center;margin:6px 0 20px}
+
+/* barra de guardar */
+.barra{position:fixed;left:0;right:0;bottom:0;z-index:6;background:#fff;border-top:1px solid var(--linea);box-shadow:0 -10px 30px -20px rgba(59,10,42,.4)}
+.barra__in{display:flex;align-items:center;gap:10px;padding:12px 0}
+.barra__estado{margin-right:auto;font-weight:600;font-size:.95rem}
+.barra__estado.ok{color:var(--verde)}
+.aviso{position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:9;background:var(--tinta);color:#fff;padding:12px 18px;border-radius:12px;font-weight:600;box-shadow:0 12px 30px -12px rgba(0,0,0,.4);max-width:calc(100% - 32px)}
+
+@media (max-width:900px){
+  .resumen{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .filtros{grid-template-columns:1fr 1fr}
+  .filtros .control:first-child{grid-column:1/-1}
+  .fila{grid-template-columns:56px minmax(0,1fr);grid-template-areas:"f n" "p p" "a a" "e e" "r r"}
+  .fila>img{grid-area:f}.fila__n{grid-area:n}
+  .fila .l-precio,.fila .l-antes,.fila .l-estado{grid-column:1/-1}
+  .fila .rest{grid-column:1/-1}
+}
+@media (min-width:560px) and (max-width:900px){
+  .fila{grid-template-areas:none;grid-template-columns:56px minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)}
+  .fila__n{grid-column:2/-1}
+  .fila .l-precio,.fila .l-antes,.fila .l-estado{grid-column:auto}
+  .fila .l-precio{grid-column:2}
+}
+@media (max-width:560px){.cab h1{display:none}.barra__in{flex-wrap:wrap}.barra__estado{width:100%}.barra .btn{flex:1}}
+</style>
+</head>
+<body>
+
+<!-- Primera vez: crear la clave -->
+<section class="acceso" id="v-crear" hidden>
+  <form class="caja" id="f-crear">
+    <img src="../assets/marca/logo-grande.webp" alt="Wets">
+    <h1>Crea la clave del panel</h1>
+    <p>Es la primera vez que se abre. Elige una clave de al menos 8 caracteres: solo quien la tenga podrá cambiar precios.</p>
+    <div class="campo"><label for="c1">Clave nueva</label><input type="password" id="c1" autocomplete="new-password" minlength="8" required></div>
+    <div class="campo"><label for="c2">Repite la clave</label><input type="password" id="c2" autocomplete="new-password" minlength="8" required></div>
+    <button class="btn pri ancho">Guardar clave y entrar</button>
+    <p class="error" id="e-crear"></p>
+  </form>
+</section>
+
+<!-- Entrar -->
+<section class="acceso" id="v-entrar" hidden>
+  <form class="caja" id="f-entrar">
+    <img src="../assets/marca/logo-grande.webp" alt="Wets">
+    <h1>Panel de publicaciones</h1>
+    <p>Escribe la clave para cambiar precios y disponibilidad.</p>
+    <div class="campo"><label for="clave">Clave</label><input type="password" id="clave" autocomplete="current-password" required></div>
+    <label class="recordar"><input type="checkbox" id="recordar"> Recordar en este equipo</label>
+    <button class="btn pri ancho">Entrar</button>
+    <p class="error" id="e-entrar"></p>
+  </form>
+</section>
+
+<!-- Sin conexión a la base -->
+<section class="acceso" id="v-falla" hidden>
+  <div class="caja">
+    <img src="../assets/marca/logo-grande.webp" alt="Wets">
+    <h1>No hay conexión con la base</h1>
+    <p id="t-falla">Revisa tu internet y vuelve a cargar la página.</p>
+    <button class="btn pri ancho" onclick="location.reload()">Volver a intentar</button>
+  </div>
+</section>
+
+<!-- Panel -->
+<div id="v-panel" hidden>
+  <header class="cab">
+    <div class="wrap cab__in">
+      <img src="../assets/marca/logo.webp" alt="Wets">
+      <h1>Panel de publicaciones</h1>
+      <div class="cab__der">
+        <a href="../" target="_blank" rel="noopener">Ver tienda ↗</a>
+        <button class="btn chico" id="btn-clave" type="button">Cambiar clave</button>
+        <button class="btn chico" id="btn-salir" type="button">Salir</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="resumen">
+      <div class="dato"><b id="n-total">0</b><span>productos</span></div>
+      <div class="dato"><b id="n-mod">0</b><span>con precio cambiado</span></div>
+      <div class="dato"><b id="n-ago">0</b><span>agotados</span></div>
+      <div class="dato"><b id="n-ocu">0</b><span>ocultos</span></div>
+    </div>
+
+    <div class="filtros">
+      <input class="control" id="buscar" type="search" placeholder="Busca por nombre o marca" autocomplete="off">
+      <select class="control" id="f-tipo">
+        <option value="">Todo el catálogo</option>
+        <option value="suplementos">Suplementos (Wets)</option>
+        <option value="skincare">Skincare (Wets)</option>
+        <option value="encargo">Bajo encargo</option>
+      </select>
+      <select class="control" id="f-estado">
+        <option value="">Cualquier estado</option>
+        <option value="mod">Cambiados en el panel</option>
+        <option value="visible">Visibles</option>
+        <option value="agotado">Agotados</option>
+        <option value="oculto">Ocultos</option>
+      </select>
+    </div>
+
+    <div class="masivo">
+      <span>A los <b id="n-filtro">0</b> productos de la lista:</span>
+      <select class="control" id="m-dir" style="width:auto;padding:8px 10px"><option value="1">subir</option><option value="-1">bajar</option></select>
+      <input id="m-pct" type="number" min="1" max="90" step="1" value="5" aria-label="Porcentaje"> %
+      <button class="btn chico" id="btn-masivo" type="button">Aplicar</button>
+      <span class="nota">Redondea a ...900. Queda como cambio sin guardar.</span>
+    </div>
+
+    <div class="lista" id="lista"><div class="vacio">Cargando productos…</div></div>
+    <div class="mas" id="mas" hidden><button class="btn" id="btn-mas" type="button">Ver más</button></div>
+  </main>
+
+  <div class="barra">
+    <div class="wrap barra__in">
+      <span class="barra__estado" id="estado">Sin cambios</span>
+      <button class="btn" id="btn-deshacer" type="button" disabled>Deshacer</button>
+      <button class="btn pri" id="btn-guardar" type="button" disabled>Guardar cambios</button>
+    </div>
+  </div>
+</div>
+
+<div class="aviso" id="aviso" hidden role="status"></div>
+
+<script src="../assets/catalogo.js"></script>
+<script>
+'use strict';
+const DB = (window.WETS && window.WETS.cfg.db) || null;
+const $ = (id) => document.getElementById(id);
+const plata = (n) => '$' + String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const escapar = (t) => { const d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; };
+const sinTildes = (t) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const ESTADOS = { visible: 'Visible', agotado: 'Agotado', oculto: 'Oculto' };
+const POR_PAGINA = 60;
+
+let clave = sessionStorage.getItem('wets_panel') || localStorage.getItem('wets_panel') || '';
+let guardado = {};   // id -> { precio, antes, estado } vigente en la base
+let borrador = {};   // id -> { precio, antes, estado } editado sin guardar
+let mostrar = POR_PAGINA;
+
+// Catálogo: precio y tachado de datos/ (sin los cambios del panel).
+const PRODUCTOS = Object.entries((window.WETS && window.WETS.p) || {}).map(([id, p]) => ({
+  id, nombre: p.n, marca: p.m, tam: p.t,
+  tipo: p.e ? 'encargo' : (p.k || ''),
+  foto: '../' + (p.i || ('assets/fotos/' + id + '-1s.webp')),
+  base: p.b != null ? p.b : p.pr,
+  baseAntes: (p.ba != null ? p.ba : p.a) || null,
+  busca: sinTildes(p.n + ' ' + p.m + ' ' + (p.t || '')),
+}));
+const porId = Object.fromEntries(PRODUCTOS.map((p) => [p.id, p]));
+
+async function rpc(fn, args) {
+  const r = await fetch(`${DB.url}/rest/v1/rpc/${fn}`, {
+    method: 'POST',
+    headers: { apikey: DB.key, Authorization: `Bearer ${DB.key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(args || {}),
+  });
+  if (!r.ok) throw new Error('No se pudo conectar con la base de datos (' + r.status + ').');
+  return r.json();
+}
+function ver(id) { ['v-crear', 'v-entrar', 'v-falla', 'v-panel'].forEach((v) => { $(v).hidden = v !== id; }); }
+let avisoT;
+function avisar(t) { const a = $('aviso'); a.textContent = t; a.hidden = false; clearTimeout(avisoT); avisoT = setTimeout(() => { a.hidden = true; }, 3200); }
+
+// Valores vigentes y editados de un producto
+const vigente = (p) => guardado[p.id] || { precio: p.base, antes: p.baseAntes, estado: 'visible' };
+const actual = (p) => borrador[p.id] || vigente(p);
+const igual = (a, b) => a.precio === b.precio && (a.antes || null) === (b.antes || null) && a.estado === b.estado;
+const esBase = (p, v) => igual(v, { precio: p.base, antes: p.baseAntes, estado: 'visible' });
+
+async function iniciar() {
+  if (!DB) { $('t-falla').textContent = 'Falta la conexión del panel en datos/config.mjs.'; return ver('v-falla'); }
+  try {
+    const est = await rpc('tienda_panel_estado');
+    if (!est.configurado) { ver('v-crear'); $('c1').focus(); return; }
+    if (clave && await cargar(true)) return;
+    ver('v-entrar'); $('clave').focus();
+  } catch (e) {
+    $('t-falla').textContent = e.message + ' Si es la primera vez, falta correr supabase/tienda.sql en el SQL Editor.';
+    ver('v-falla');
+  }
+}
+
+async function cargar(silencioso) {
+  const r = await rpc('tienda_panel_ajustes', { p_clave: clave });
+  if (!r.ok) {
+    sessionStorage.removeItem('wets_panel'); localStorage.removeItem('wets_panel');
+    if (!silencioso) $('e-entrar').textContent = r.error;
+    return false;
+  }
+  guardado = {};
+  for (const [id, a] of Object.entries(r.ajustes || {})) guardado[id] = { precio: a.precio, antes: a.antes || null, estado: a.estado };
+  ver('v-panel');
+  pintar();
+  return true;
+}
+
+$('f-crear').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const a = $('c1').value, b = $('c2').value;
+  $('e-crear').textContent = '';
+  if (a.length < 8) { $('e-crear').textContent = 'La clave debe tener al menos 8 caracteres.'; return; }
+  if (a !== b) { $('e-crear').textContent = 'Las dos claves no coinciden.'; return; }
+  try {
+    const r = await rpc('tienda_panel_crear_clave', { p_clave: a });
+    if (!r.ok) { $('e-crear').textContent = r.error; return; }
+    clave = a; sessionStorage.setItem('wets_panel', clave);
+    await cargar();
+  } catch (err) { $('e-crear').textContent = err.message; }
+});
+
+$('f-entrar').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  clave = $('clave').value;
+  $('e-entrar').textContent = '';
+  try {
+    if (await cargar()) {
+      sessionStorage.setItem('wets_panel', clave);
+      if ($('recordar').checked) localStorage.setItem('wets_panel', clave);
+    }
+  } catch (err) { $('e-entrar').textContent = err.message; }
+});
+
+$('btn-salir').addEventListener('click', () => {
+  if (Object.keys(borrador).length && !confirm('Tienes cambios sin guardar. ¿Salir de todas formas?')) return;
+  sessionStorage.removeItem('wets_panel'); localStorage.removeItem('wets_panel');
+  location.reload();
+});
+
+$('btn-clave').addEventListener('click', async () => {
+  const nueva = prompt('Escribe la clave nueva (mínimo 8 caracteres):');
+  if (nueva == null) return;
+  if (nueva.length < 8) return avisar('La clave debe tener al menos 8 caracteres.');
+  if (prompt('Repite la clave nueva:') !== nueva) return avisar('Las claves no coinciden.');
+  try {
+    const r = await rpc('tienda_panel_cambiar_clave', { p_clave: clave, p_nueva: nueva });
+    if (!r.ok) return avisar(r.error);
+    clave = nueva; sessionStorage.setItem('wets_panel', clave);
+    if (localStorage.getItem('wets_panel')) localStorage.setItem('wets_panel', clave);
+    avisar('Clave cambiada.');
+  } catch (err) { avisar(err.message); }
+});
+
+// ── Lista ──
+function filtrados() {
+  const q = sinTildes($('buscar').value.trim()), tipo = $('f-tipo').value, est = $('f-estado').value;
+  return PRODUCTOS.filter((p) => {
+    if (q && !q.split(/\s+/).every((w) => p.busca.includes(w))) return false;
+    if (tipo && p.tipo !== tipo) return false;
+    const v = actual(p);
+    if (est === 'mod' && !guardado[p.id] && !borrador[p.id]) return false;
+    if (est && est !== 'mod' && v.estado !== est) return false;
+    return true;
+  });
+}
+
+function filaHtml(p) {
+  const v = actual(p), g = vigente(p);
+  const cambiada = !!borrador[p.id];
+  const enPanel = !!guardado[p.id];
+  const marcas = [
+    p.tipo === 'encargo' ? '<span class="marca">Bajo encargo</span>' : '',
+    enPanel && g.precio !== p.base ? '<span class="marca mod">Precio cambiado</span>' : '',
+    v.estado === 'agotado' ? '<span class="marca ago">Agotado</span>' : '',
+    v.estado === 'oculto' ? '<span class="marca ocu">Oculto</span>' : '',
+  ].join('');
+  return `<div class="fila${cambiada ? ' cambiada' : ''}" data-id="${p.id}">
+    <img src="${p.foto}" alt="" width="56" height="56" loading="lazy">
+    <div class="fila__n"><a href="../p/${p.id}/" target="_blank" rel="noopener">${escapar(p.nombre)}</a><small>${escapar(p.marca)} · ${escapar(p.tam || '')}</small><div class="marcas">${marcas}</div></div>
+    <label class="l-precio">Precio<input type="text" inputmode="numeric" data-campo="precio" value="${v.precio}"><span class="base">Catálogo: ${plata(p.base)}</span></label>
+    <label class="l-antes">Precio tachado<input type="text" inputmode="numeric" data-campo="antes" value="${v.antes || ''}" placeholder="Sin tachado"><span class="base">${p.baseAntes ? 'Catálogo: ' + plata(p.baseAntes) : '&nbsp;'}</span></label>
+    <label class="l-estado">Estado<select data-campo="estado">${Object.entries(ESTADOS).map(([k, t]) => `<option value="${k}"${v.estado === k ? ' selected' : ''}>${t}</option>`).join('')}</select><span class="base">&nbsp;</span></label>
+    <button class="rest" type="button" data-acc="rest"${esBase(p, v) ? ' disabled' : ''}>Restablecer</button>
+  </div>`;
+}
+
+function pintar() {
+  const lista = filtrados();
+  $('n-filtro').textContent = lista.length;
+  $('lista').innerHTML = lista.length ? lista.slice(0, mostrar).map(filaHtml).join('') : '<div class="vacio">No hay productos con ese filtro.</div>';
+  $('mas').hidden = lista.length <= mostrar;
+  pintarResumen();
+}
+function pintarResumen() {
+  const vals = PRODUCTOS.map((p) => [p, actual(p)]);
+  $('n-total').textContent = PRODUCTOS.length;
+  $('n-mod').textContent = vals.filter(([p, v]) => v.precio !== p.base).length;
+  $('n-ago').textContent = vals.filter(([, v]) => v.estado === 'agotado').length;
+  $('n-ocu').textContent = vals.filter(([, v]) => v.estado === 'oculto').length;
+  const n = Object.keys(borrador).length;
+  const est = $('estado');
+  est.className = 'barra__estado';
+  est.textContent = n ? n + (n === 1 ? ' producto con cambios sin guardar' : ' productos con cambios sin guardar') : 'Sin cambios';
+  $('btn-guardar').disabled = $('btn-deshacer').disabled = !n;
+}
+
+function leerFila(fila) {
+  const p = porId[fila.dataset.id];
+  const num = (campo) => { const t = fila.querySelector(`[data-campo="${campo}"]`).value.replace(/\D/g, ''); return t ? parseInt(t, 10) : null; };
+  return { p, v: { precio: num('precio'), antes: num('antes'), estado: fila.querySelector('[data-campo="estado"]').value } };
+}
+function anotar(p, v) {
+  if (igual(v, vigente(p))) delete borrador[p.id]; else borrador[p.id] = v;
+  const fila = document.querySelector(`.fila[data-id="${p.id}"]`);
+  if (fila) {
+    fila.classList.toggle('cambiada', !!borrador[p.id]);
+    fila.querySelector('[data-acc="rest"]').disabled = esBase(p, v);
+  }
+  pintarResumen();
+}
+
+$('lista').addEventListener('input', (e) => {
+  const fila = e.target.closest('.fila');
+  if (!fila) return;
+  const { p, v } = leerFila(fila);
+  fila.querySelectorAll('input').forEach((i) => i.classList.remove('malo'));
+  anotar(p, v);
+});
+$('lista').addEventListener('change', (e) => {
+  const fila = e.target.closest('.fila');
+  if (!fila) return;
+  if (e.target.matches('select')) { const { p, v } = leerFila(fila); anotar(p, v); fila.outerHTML = filaHtml(p); }
+});
+$('lista').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-acc="rest"]');
+  if (!b) return;
+  const fila = b.closest('.fila'), p = porId[fila.dataset.id];
+  anotar(p, { precio: p.base, antes: p.baseAntes, estado: 'visible' });
+  fila.outerHTML = filaHtml(p);
+});
+
+let buscarT;
+$('buscar').addEventListener('input', () => { clearTimeout(buscarT); buscarT = setTimeout(() => { mostrar = POR_PAGINA; pintar(); }, 150); });
+$('f-tipo').addEventListener('change', () => { mostrar = POR_PAGINA; pintar(); });
+$('f-estado').addEventListener('change', () => { mostrar = POR_PAGINA; pintar(); });
+$('btn-mas').addEventListener('click', () => { mostrar += POR_PAGINA; pintar(); });
+
+$('btn-masivo').addEventListener('click', () => {
+  const pct = parseInt($('m-pct').value, 10), dir = parseInt($('m-dir').value, 10);
+  if (!(pct >= 1 && pct <= 90)) return avisar('Escribe un porcentaje entre 1 y 90.');
+  const lista = filtrados();
+  if (!lista.length) return;
+  if (!confirm(`¿${dir > 0 ? 'Subir' : 'Bajar'} ${pct}% el precio de ${lista.length} productos? Podrás revisarlo antes de guardar.`)) return;
+  for (const p of lista) {
+    const v = actual(p);
+    const precio = Math.max(1900, Math.ceil(v.precio * (1 + dir * pct / 100) / 1000) * 1000 - 100);
+    anotar(p, { precio, antes: v.antes && v.antes > precio ? v.antes : null, estado: v.estado });
+  }
+  pintar();
+  avisar('Listo. Revisa los precios y dale "Guardar cambios".');
+});
+
+$('btn-deshacer').addEventListener('click', () => { borrador = {}; pintar(); });
+
+$('btn-guardar').addEventListener('click', async () => {
+  const cambios = [];
+  for (const [id, v] of Object.entries(borrador)) {
+    const p = porId[id];
+    if (!v.precio || v.precio < 1000) return marcarMalo(id, 'precio', 'Revisa el precio de ' + p.nombre + ' (mínimo $1.000).');
+    if (v.antes && v.antes <= v.precio) return marcarMalo(id, 'antes', 'En ' + p.nombre + ' el precio tachado debe ser mayor que el precio.');
+    cambios.push(esBase(p, v) ? { id, restablecer: true } : { id, precio: v.precio, antes: v.antes || null, estado: v.estado });
+  }
+  const btn = $('btn-guardar');
+  btn.disabled = true; btn.textContent = 'Guardando…';
+  try {
+    for (let i = 0; i < cambios.length; i += 500) {
+      const r = await rpc('tienda_panel_guardar', { p_clave: clave, p_cambios: cambios.slice(i, i + 500) });
+      if (!r.ok) { avisar(r.error); btn.disabled = false; return; }
+    }
+    for (const c of cambios) { if (c.restablecer) delete guardado[c.id]; else guardado[c.id] = { precio: c.precio, antes: c.antes, estado: c.estado }; }
+    borrador = {};
+    pintar();
+    $('estado').textContent = 'Guardado. La tienda ya muestra los cambios.';
+    $('estado').className = 'barra__estado ok';
+  } catch (err) { avisar(err.message); btn.disabled = false; }
+  finally { btn.textContent = 'Guardar cambios'; }
+});
+function marcarMalo(id, campo, texto) {
+  avisar(texto);
+  const p = porId[id];
+  $('buscar').value = p.nombre; $('f-tipo').value = ''; $('f-estado').value = ''; mostrar = POR_PAGINA; pintar();
+  const i = document.querySelector(`.fila[data-id="${id}"] [data-campo="${campo}"]`);
+  if (i) { i.classList.add('malo'); i.focus(); }
+}
+
+window.addEventListener('beforeunload', (e) => { if (Object.keys(borrador).length) { e.preventDefault(); e.returnValue = ''; } });
+
+iniciar();
+</script>
+</body>
+</html>

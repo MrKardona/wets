@@ -8,7 +8,12 @@ export default {
 
   // Dirección pública del sitio, sin "/" al final. Cámbiala cuando tengas dominio propio
   // (y crea un archivo CNAME con el dominio, igual que en las landings de JOG).
-  url: "https://mrkardona.github.io/wets",
+  url: "https://wetssuplementos.web.app",
+
+  // Panel de publicaciones (/panel/): precios, precio tachado y estado de cada producto.
+  // Base: proyecto "la-wets-pedidos" de Supabase, esquema propio "tienda" (supabase/tienda.sql).
+  // La "publishable key" es pública por diseño; nunca pongas aquí la "secret key".
+  panel: { url: "https://cvgzhyggcgydldzqcfjj.supabase.co", key: "sb_publishable_Ty7hvu0-qqLHdpMucCLU-w_MB1xP1NW" },
 
   // WhatsApp que recibe pedidos y consultas: indicativo + número, sin "+" ni espacios.
   // Ejemplo: "573001234567". Vacío = el cliente elige el contacto al abrir WhatsApp.

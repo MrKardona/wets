@@ -1,58 +1,77 @@
 User-agent: *
 Allow: /
+Disallow: /panel/
 
 User-agent: Googlebot
 Allow: /
+Disallow: /panel/
 
 User-agent: Bingbot
 Allow: /
+Disallow: /panel/
 
 User-agent: OAI-SearchBot
 Allow: /
+Disallow: /panel/
 
 User-agent: ChatGPT-User
 Allow: /
+Disallow: /panel/
 
 User-agent: GPTBot
 Allow: /
+Disallow: /panel/
 
 User-agent: PerplexityBot
 Allow: /
+Disallow: /panel/
 
 User-agent: Perplexity-User
 Allow: /
+Disallow: /panel/
 
 User-agent: ClaudeBot
 Allow: /
+Disallow: /panel/
 
 User-agent: Claude-SearchBot
 Allow: /
+Disallow: /panel/
 
 User-agent: Claude-User
 Allow: /
+Disallow: /panel/
 
 User-agent: Google-Extended
 Allow: /
+Disallow: /panel/
 
 User-agent: Applebot
 Allow: /
+Disallow: /panel/
 
 User-agent: Applebot-Extended
 Allow: /
+Disallow: /panel/
 
 User-agent: DuckAssistBot
 Allow: /
+Disallow: /panel/
 
 User-agent: Meta-ExternalAgent
 Allow: /
+Disallow: /panel/
 
 User-agent: Amazonbot
 Allow: /
+Disallow: /panel/
 
 User-agent: MistralAI-User
 Allow: /
+Disallow: /panel/
 
 User-agent: CCBot
 Allow: /
+Disallow: /panel/
 
-Sitemap: https://mrkardona.github.io/wets/sitemap.xml
+Sitemap: https://wetssuplementos.web.app/sitemap.xml

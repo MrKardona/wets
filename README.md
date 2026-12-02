@@ -105,9 +105,25 @@ curl "https://api.indexnow.org/indexnow?url=https://TU-DOMINIO/&key=b7d1f0a94c2e
 
 Al salir de demo: registrar el dominio en Google Search Console y Bing Webmaster Tools y enviar el sitemap.
 
+## Panel de publicaciones
+
+En `https://wetssuplementos.web.app/panel/` se cambia, producto por producto, el precio, el precio tachado y el estado (visible, agotado u oculto). También sube o baja un porcentaje a todos los productos filtrados. La clave la crea quien abre el panel por primera vez.
+
+- Los cambios se guardan en Supabase, proyecto `la-wets-pedidos`, esquema propio `tienda` (aparte de los pedidos de comida). El esquema está en `supabase/tienda.sql` y la conexión en `panel` de `datos/config.mjs`.
+- La tienda los aplica en vivo (`assets/wets.js` lee `tienda_ajustes`): precios, % OFF, rutinas, carrito y opciones de 1-3 unidades. Un producto agotado u oculto no se puede comprar y sale del carrito.
+- Al publicar, `build.mjs` también lee esos cambios y los deja en el HTML, para que buscadores y vistas previas vean el precio correcto.
+- "Restablecer" borra el cambio y el producto vuelve al precio de `datos/productos.mjs` o `datos/encargo.json`.
+- El panel (`panel/index.html`) se edita a mano; el build no lo genera.
+
 ## Publicación
 
-GitHub Pages sirve la rama `main` desde la raíz. Con dominio propio: crear el archivo `CNAME` con el dominio, cambiar `url` en `datos/config.mjs` y regenerar.
+La tienda vive en **https://wetssuplementos.web.app** (Firebase Hosting, proyecto `wetssuplementos`). Para regenerar y publicar: doble clic en `publicar.cmd`, o
+
+```bash
+node build.mjs && npx -y firebase-tools@latest deploy --only hosting --project wetssuplementos
+```
+
+(En PowerShell usar `npx.cmd`.) `firebase.json` deja fuera `al-barril/`, `datos/`, `herramientas/`, `supabase/` y los logos de trabajo. GitHub Pages sigue sirviendo la rama `main`, pero sus páginas apuntan (canónica) a la dirección nueva. Con dominio propio: conectarlo en Firebase Hosting, cambiar `url` en `datos/config.mjs` y regenerar.
 
 ## De dónde salen las tácticas de venta
 

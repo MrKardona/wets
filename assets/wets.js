@@ -26,6 +26,92 @@
   const X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   const BILLETE = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/></svg>';
 
+  // ───────────── cambios del panel (/panel/): precio, tachado y estado ─────────────
+  // El HTML sale con los precios del último build; aquí se leen los vigentes y se repintan.
+  // P[id].b / .ba = precio y tachado del catálogo; P[id].es = '' | 'agotado' | 'oculto'.
+  const AJ_CLAVE = 'wets_ajustes';
+  const vendible = (id) => !!P[id] && !P[id].es;
+  function aplicarAjustes(aj) {
+    for (const id in P) {
+      const p = P[id], a = aj[id];
+      if (p.b == null) { p.b = p.pr; p.ba = p.a || 0; }
+      if (a) { p.pr = a.pr; p.a = a.a || 0; p.es = a.es || ''; }
+      else { p.pr = p.b; p.a = p.ba || 0; p.es = ''; }
+    }
+    pintarAjustes();
+  }
+  function pintaPrecio(el, pr, antes) {
+    const b = el.querySelector('b');
+    if (!b) return;
+    b.textContent = plata(pr);
+    let s = el.querySelector('s');
+    if (antes > pr) {
+      if (!s) { s = document.createElement('s'); b.after(' ', s); }
+      s.textContent = plata(antes);
+    } else if (s) s.remove();
+  }
+  function pintarAjustes() {
+    $$('[data-precio]').forEach((el) => { const p = P[el.dataset.precio]; if (p) pintaPrecio(el, p.pr, p.a); });
+    $$('.card[data-id]').forEach((card) => {
+      const p = P[card.dataset.id];
+      if (!p) return;
+      card.hidden = p.es === 'oculto';
+      card.classList.toggle('agotada', p.es === 'agotado');
+      const btn = $('.js-agregar', card);
+      if (btn) { btn.disabled = !!p.es; btn.textContent = p.es ? 'Agotado' : 'Comprar'; }
+      const d = p.a > p.pr ? Math.round((1 - p.pr / p.a) * 100) : 0;
+      let tag = $('.tag--off', card);
+      if (d) {
+        if (!tag) { tag = document.createElement('span'); tag.className = 'tag tag--off'; const viejo = $('.card__img .tag', card); if (viejo) viejo.replaceWith(tag); else $('.card__img', card).appendChild(tag); }
+        tag.textContent = d + '% OFF';
+      } else if (tag) tag.remove();
+    });
+    $$('[data-suma]').forEach((el) => {
+      const ids = el.dataset.suma.split(',').filter((id) => P[id]);
+      const caja = el.closest('.rut');
+      const ok = ids.length > 1 && ids.every(vendible);
+      if (caja) caja.hidden = !ok;
+      if (!ok) return;
+      const d = el.dataset.dto === '1' ? descuentoPara(ids.length) : 0;
+      const suma = ids.reduce((a, id) => a + P[id].pr, 0);
+      pintaPrecio(el, ids.reduce((a, id) => a + Math.round(P[id].pr * (1 - d)), 0), d ? suma : 0);
+    });
+    // Página de producto: opciones de 1, 2 o 3 unidades con el precio vigente.
+    $$('.js-ofertas[data-id]').forEach((f) => {
+      const p = P[f.dataset.id];
+      if (!p) return;
+      f.hidden = !!p.es;
+      $$('.oferta', f).forEach((l) => {
+        const n = Number($('input', l).value), d = p.e ? 0 : descuentoPara(n), unidad = Math.round(p.pr * (1 - d));
+        const sm = $('small', l), pre = $('.oferta__precio', l);
+        if (sm && n > 1) sm.textContent = plata(unidad) + ' cada uno';
+        if (pre) pre.innerHTML = (d ? '<s>' + plata(p.pr * n) + '</s>' : '') + plata(unidad * n);
+      });
+    });
+    // Página de producto: sin botones de compra si está agotado u oculto.
+    $$('.js-comprar[data-id], .js-agregar[data-id]').forEach((btn) => {
+      const p = P[btn.dataset.id];
+      if (!p || btn.closest('.card')) return;
+      btn.disabled = !!p.es;
+      if (p.es) { btn.dataset.texto = btn.dataset.texto || btn.innerHTML; btn.textContent = 'Agotado por ahora'; }
+      else if (btn.dataset.texto) { btn.innerHTML = btn.dataset.texto; delete btn.dataset.texto; }
+    });
+  }
+  try { const guardados = JSON.parse(localStorage.getItem(AJ_CLAVE)); if (guardados) aplicarAjustes(guardados); } catch (e) {}
+  if (CFG.db && window.fetch) {
+    const ctrl = window.AbortController ? new AbortController() : null;
+    if (ctrl) setTimeout(() => ctrl.abort(), 6000);
+    fetch(CFG.db.url + '/rest/v1/rpc/tienda_ajustes', {
+      method: 'POST', body: '{}', signal: ctrl && ctrl.signal,
+      headers: { apikey: CFG.db.key, Authorization: 'Bearer ' + CFG.db.key, 'Content-Type': 'application/json' }
+    }).then((r) => (r.ok ? r.json() : null)).then((aj) => {
+      if (!aj || typeof aj !== 'object') return;
+      try { localStorage.setItem(AJ_CLAVE, JSON.stringify(aj)); } catch (e) {}
+      aplicarAjustes(aj);
+      leer(); pintarCuenta();
+    }).catch(() => {});
+  }
+
   function rastrear(evento, datos) {
     try { if (window.fbq) window.fbq('track', evento, datos); } catch (e) {}
     try { if (window.gtag) window.gtag('event', { AddToCart: 'add_to_cart', InitiateCheckout: 'begin_checkout', Purchase: 'purchase' }[evento] || evento, datos); } catch (e) {}
@@ -38,7 +124,7 @@
     carro = {};
     try {
       const guardado = JSON.parse(localStorage.getItem(CLAVE)) || {};
-      for (const id in guardado) if (P[id] && guardado[id] > 0) carro[id] = Math.min(20, Math.floor(guardado[id]));
+      for (const id in guardado) if (vendible(id) && guardado[id] > 0) carro[id] = Math.min(20, Math.floor(guardado[id]));
     } catch (e) {}
   }
   function guardar() {
@@ -70,7 +156,7 @@
   }
 
   function agregar(id, q) {
-    if (!P[id]) return;
+    if (!vendible(id)) return;
     carro[id] = Math.min(20, (carro[id] || 0) + (q || 1));
     guardar();
     rastrear('AddToCart', { currency: 'COP', value: P[id].pr * (q || 1), content_ids: [id], content_type: 'product' });
@@ -308,6 +394,7 @@
   });
 
   function abrirFormulario(id, cantidad) {
+    if (id && !vendible(id)) return;
     directo = id && P[id] ? id : null;
     if (!directo && !itemsCarro().length) return abrirCarro();
     $('.js-ce-ofertas', dlg).hidden = !directo;
